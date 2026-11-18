@@ -18,10 +18,10 @@ resources:
 #  - manifests/servicemonitor.yaml
 
 images:
-  - name: docker.io/devopscube/ai-agent-backend
-    newTag: v1.7.1
-  - name: docker.io/devopscube/ai-agent-frontend
-    newTag: v1.8.2
+  - name: docker.io/arbilgin/ai-agent-backend
+    newTag: v1.0.0
+  - name: docker.io/arbilgin/ai-agent-frontend
+    newTag: v1.0.0
 
 replicas:
   - name: ai-agent-backend
@@ -51,10 +51,10 @@ secretGenerator:
     options:
       disableNameSuffixHash: true
     literals:
-      - DATABASE_PASSWORD=changeme
+      - DATABASE_PASSWORD=DemoPass1234
 #      - AWS_ACCESS_KEY_ID=your-access-key-id
 #      - AWS_SECRET_ACCESS_KEY=your-secret-access-key
   - name: ai-agent-postgres-secrets
     namespace: ai-agent
     literals:
-      - POSTGRES_PASSWORD=changeme
+      - POSTGRES_PASSWORD=DemoPass1234

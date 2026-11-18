@@ -31,8 +31,6 @@ credential chain, so any value there overrides the role and every Bedrock call f
 
 ## Build the images
 
-Skip this if you are using the prebuilt `devopscube/*` images.
-
 ```sh
 export REGISTRY=docker.io/<your-username>
 export TAG=v1.0.0
@@ -47,8 +45,7 @@ Point the manifests at them in `kustomization.yaml`, not in the Deployment files
 
 ```yaml
 images:
-  - name: docker.io/devopscube/ai-agent-backend
-    newName: docker.io/<your-username>/ai-agent-backend
+  - name: docker.io/<your-username>/ai-agent-backend
     newTag: v1.0.0
 ```
 

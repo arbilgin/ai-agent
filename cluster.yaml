@@ -1,0 +1,33 @@
+apiVersion: eksctl.io/v1alpha5
+kind: ClusterConfig
+
+metadata:
+  name: ai-agent-demo
+  region: us-west-2
+  version: "1.31"
+
+availabilityZones: ["us-west-2a", "us-west-2b"]
+
+vpc:
+  nat:
+    gateway: Disable
+
+iam:
+  withOIDC: true
+
+addons:
+  - name: eks-pod-identity-agent
+  - name: aws-ebs-csi-driver
+    wellKnownPolicies:
+      ebsCSIController: true
+
+managedNodeGroups:
+  - name: spot-workers
+    instanceType: t3.medium
+    spot: true
+    availabilityZones: ["us-west-2a"]
+    desiredCapacity: 2
+    minSize: 0
+    maxSize: 3
+    volumeSize: 20
+    privateNetworking: false
