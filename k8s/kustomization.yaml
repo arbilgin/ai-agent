@@ -49,8 +49,9 @@ configMapGenerator:
       # 100% OpenRouter free for both:
       #   LLM_PROVIDER=openrouter, DIAGNOSTICS_MODEL_ID=cohere/north-mini-code:free, REMEDIATION_MODEL_ID=cohere/north-mini-code:free
       - REQUIRE_APPROVAL=true
-      - DIAGNOSTICS_MODEL_PRICE_INPUT_PER_1K=0
-      - DIAGNOSTICS_MODEL_PRICE_OUTPUT_PER_1K=0
+      # Cost tracking in USD per 1k tokens (gemini-3.5-flash-lite: $0.30/1M input, $2.50/1M output; free models = 0)
+      - DIAGNOSTICS_MODEL_PRICE_INPUT_PER_1K=0.0003
+      - DIAGNOSTICS_MODEL_PRICE_OUTPUT_PER_1K=0.0025
       - REMEDIATION_MODEL_PRICE_INPUT_PER_1K=0
       - REMEDIATION_MODEL_PRICE_OUTPUT_PER_1K=0
 
