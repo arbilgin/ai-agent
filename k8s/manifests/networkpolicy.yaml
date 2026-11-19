@@ -13,7 +13,9 @@ spec:
       ports:
         - {port: 8000, protocol: TCP}
   egress:
-    - ports: [{port: 443, protocol: TCP}]
+    - ports:
+        - {port: 443, protocol: TCP}
+        - {port: 6443, protocol: TCP}
     - to:
         - podSelector: {matchLabels: {app: ai-agent-postgres}}
       ports: [{port: 5432, protocol: TCP}]

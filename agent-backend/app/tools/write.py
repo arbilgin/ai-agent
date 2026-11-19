@@ -1,29 +1,52 @@
 import json
-from typing import Any, Dict, Optional
+from typing import Annotated, Any, Dict, Optional
 
 from langchain_core.tools import tool
 from kubernetes import client
 from kubernetes.client.rest import ApiException
+from pydantic import BeforeValidator
 
 from .kube import logger, _api_error_message, _ALLOWED_KINDS, _ALLOWED_KINDS_CI
 from .guards import check_write_allowed, _restart_would_not_help
 
+
+def _coerce_dict_to_json(value: Any) -> Any:
+    if isinstance(value, dict):
+        return json.dumps(value)
+    return value
+
+
+_JsonDictStr = Annotated[str, BeforeValidator(_coerce_dict_to_json)]
+
+
+def _parse_json_dict(raw: str, field_name: str) -> Dict[str, Any]:
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError as e:
+        raise ValueError(f"'{field_name}' must be a valid JSON object string: {e}") from e
+    if not isinstance(parsed, dict):
+        raise ValueError(f"'{field_name}' must decode to a JSON object (got {type(parsed).__name__}).")
+    return parsed
+
+
 @tool
-def label_node(node_name: str, labels: Dict[str, Any]) -> str:
+def label_node(node_name: str, labels: _JsonDictStr) -> str:
     """
     Add or update labels on a Node (equivalent to `kubectl label node <name> k=v --overwrite`).
     This is the fix when a pod is Pending because its nodeSelector/nodeAffinity matches no node -
-    label a node so the scheduler can place it. Pass {"key": null} to REMOVE a label.
+    label a node so the scheduler can place it. Pass `labels` as a JSON object string, e.g.
+    '{"type": "web"}' (use '{"key": null}' to REMOVE a label).
     Only labels are changed; nothing else about the node is touched, and this never cordons,
     drains or deletes anything.
     """
     try:
+        labels_dict = _parse_json_dict(labels, "labels")
         v1 = client.CoreV1Api()
-        v1.patch_node(name=node_name, body={"metadata": {"labels": labels}})
+        v1.patch_node(name=node_name, body={"metadata": {"labels": labels_dict}})
         node = v1.read_node(name=node_name)
-        applied = {k: v for k, v in (node.metadata.labels or {}).items() if k in labels}
+        applied = {k: v for k, v in (node.metadata.labels or {}).items() if k in labels_dict}
         return (
-            f"Successfully labelled node '{node_name}'. Requested {json.dumps(labels)}; "
+            f"Successfully labelled node '{node_name}'. Requested {json.dumps(labels_dict)}; "
             f"node now reports {json.dumps(applied)}. Any pod Pending only because of a matching "
             f"nodeSelector should now schedule."
         )
@@ -146,7 +169,7 @@ def patch_deployment_image(deployment_name: str, container_name: str, image: str
 
 
 @tool
-def patch_deployment(deployment_name: str, patch: Dict[str, Any], namespace: str) -> str:
+def patch_deployment(deployment_name: str, patch: _JsonDictStr, namespace: str) -> str:
     """
     Apply a Kubernetes strategic merge patch to a Deployment's spec - the general-purpose tool for
     any Deployment change that isn't an image update (use patch_deployment_image for that instead).
@@ -154,11 +177,10 @@ def patch_deployment(deployment_name: str, patch: Dict[str, Any], namespace: str
     individual values (env), mount one as a volume, add/change env vars, adjust resource
     requests/limits, add labels/annotations, etc.
 
-    `patch` must be a dict matching the Deployment's structure under 'spec', e.g. to expose every
-    key in ConfigMap 'color-cm' as environment variables on a container named 'color-app-container':
-      {"spec": {"template": {"spec": {"containers": [
-        {"name": "color-app-container", "envFrom": [{"configMapRef": {"name": "color-cm"}}]}
-      ]}}}}
+    `patch` must be a JSON object string matching the Deployment's structure under 'spec', e.g. to
+    expose every key in ConfigMap 'color-cm' as environment variables on a container named
+    'color-app-container':
+      '{"spec": {"template": {"spec": {"containers": [{"name": "color-app-container", "envFrom": [{"configMapRef": {"name": "color-cm"}}]}]}}}}'
     containers is a list, matched by 'name' - only include the container(s) you're actually
     changing, you do not need to repeat every container on the pod. Every container 'name' you
     include MUST exactly match an existing container - an unrecognized name silently creates a new,
@@ -189,11 +211,12 @@ def patch_deployment(deployment_name: str, patch: Dict[str, Any], namespace: str
         refusal = check_write_allowed("Deployment", deployment_name, namespace)
         if refusal:
             return refusal
+        patch_dict = _parse_json_dict(patch, "patch")
         apps_v1 = client.AppsV1Api()
         deployment = apps_v1.read_namespaced_deployment(name=deployment_name, namespace=namespace)
         current = client.ApiClient().sanitize_for_serialization(deployment)
 
-        patch_copy = json.loads(json.dumps(patch))
+        patch_copy = json.loads(json.dumps(patch_dict))
         containers_patch = (
             patch_copy.get("spec", {}).get("template", {}).get("spec", {}).get("containers")
         )
@@ -218,7 +241,7 @@ def patch_deployment(deployment_name: str, patch: Dict[str, Any], namespace: str
         apps_v1.replace_namespaced_deployment(name=deployment_name, namespace=namespace, body=current)
         return (
             f"Successfully patched deployment '{deployment_name}' (namespace '{namespace}') with "
-            f"{json.dumps(patch)}. Kubernetes will roll out new pods reflecting the change."
+            f"{json.dumps(patch_dict)}. Kubernetes will roll out new pods reflecting the change."
         )
     except Exception as e:
         return f"Error patching deployment {deployment_name}: {str(e)}"

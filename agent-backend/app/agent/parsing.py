@@ -29,8 +29,8 @@ def _normalise_model_markup(text: str) -> str:
 def _strip_reasoning_markup(text: str) -> str:
     if not text:
         return text
-    text = re.sub(r"<thinking>.*?</thinking>", "", text, flags=re.DOTALL | re.IGNORECASE)
-    text = re.sub(r"<thinking>.*$", "", text, flags=re.DOTALL | re.IGNORECASE)
+    text = re.sub(r"<think(?:ing)?>.*?</think(?:ing)?>", "", text, flags=re.DOTALL | re.IGNORECASE)
+    text = re.sub(r"<think(?:ing)?>.*$", "", text, flags=re.DOTALL | re.IGNORECASE)
     text = re.sub(r"</?response>", "", text, flags=re.IGNORECASE)
     text = _normalise_model_markup(text)
     for _ in range(3):

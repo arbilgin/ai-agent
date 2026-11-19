@@ -3,10 +3,12 @@ set -e
 
 python -c "
 import os, sys
-required = ['AWS_REGION', 'DIAGNOSTICS_MODEL_ID', 'REMEDIATION_MODEL_ID']
-missing = [v for v in required if not os.getenv(v)]
-if missing:
-    sys.exit(f'Missing required env vars: {missing}')
+
+from app.infra.llm import check_llm_ready
+try:
+    check_llm_ready()
+except Exception as e:
+    sys.exit(f'LLM configuration error: {e}')
 
 from kubernetes import config
 try:

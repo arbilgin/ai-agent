@@ -1,106 +1,134 @@
-# Deploying KubeCheck
+# Deploying KubeCheck Locally (k3d)
 
-Backend (LangGraph + FastAPI), frontend (Next.js chat UI), and Postgres for durable state.
+Backend (LangGraph + FastAPI), frontend (Next.js chat UI), and Postgres for durable state running
+in a local `k3d` Kubernetes cluster.
 
 ---
 
 ## Prerequisites
 
-- `kubectl` pointed at your cluster, with cluster-admin rights
-- A default StorageClass (Postgres requests a 5Gi PVC)
-- AWS credentials with `bedrock:InvokeModel`
-- Docker and a registry, if you are building your own images
-
-```sh
-kubectl cluster-info
-kubectl get storageclass          # at least one marked (default)
-```
-
-**AWS credentials.** On EKS run `../scripts/setup-pod-identity.sh create` — it creates the IAM role and maps
-it to the ServiceAccount, so no keys go in any file. `../scripts/setup-pod-identity.sh cleanup` removes both
-again. Edit `CLUSTER_NAME` at the top of the script first.
-
-Anywhere else, uncomment `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` in the `secretGenerator`
-block of `kustomization.yaml`.
-
-On EKS leave them commented. Environment variables beat the Pod Identity endpoint in boto3's
-credential chain, so any value there overrides the role and every Bedrock call fails with
-`InvalidClientTokenId`.
+- Docker running locally
+- `k3d` and `kubectl`
+- A **Google Gemini API key** (`GEMINI_API_KEY`) and/or an **OpenRouter API key** (`OPENROUTER_API_KEY`)
 
 ---
 
-## Build the images
+## 1. Create the local k3d cluster
+
+`cluster.yaml` creates a 1-server, 2-agent `k3d` cluster named `ai-agent-local` (with `local-path`
+default StorageClass and `metrics-server` built in):
 
 ```sh
-export REGISTRY=docker.io/<your-username>
-export TAG=v1.0.0
-
-docker build -t $REGISTRY/ai-agent-backend:$TAG  agent-backend/
-docker build -t $REGISTRY/ai-agent-frontend:$TAG agent-interface/
-docker push $REGISTRY/ai-agent-backend:$TAG
-docker push $REGISTRY/ai-agent-frontend:$TAG
+k3d cluster create --config cluster.yaml
+kubectl get nodes
+kubectl get storageclass
 ```
 
-Point the manifests at them in `kustomization.yaml`, not in the Deployment files:
+To tear down the cluster later:
 
-```yaml
-images:
-  - name: docker.io/<your-username>/ai-agent-backend
-    newTag: v1.0.0
+```sh
+k3d cluster delete ai-agent-local
+```
+
+---
+
+## 2. Build and import images locally
+
+No remote registry push is required — build locally and import directly into `k3d`:
+
+```sh
+docker build -t ai-agent-backend:local agent-backend/
+docker build -t ai-agent-frontend:local agent-interface/
+
+k3d image import ai-agent-backend:local ai-agent-frontend:local -c ai-agent-local
 ```
 
 The frontend needs no build-time config — the browser calls relative `/api/*` paths and a Next.js
 Route Handler proxies them server-side, reading `BACKEND_URL` per request.
 
-**Private registry.** Docker Hub repos are private by default and the Deployments reference an
-`ai-agent-registry` pull secret:
+Whenever you rebuild images after code changes, re-run `k3d image import` and restart the
+deployment:
 
 ```sh
-kubectl -n ai-agent create secret docker-registry ai-agent-registry \
-  --docker-server=https://index.docker.io/v1/ \
-  --docker-username=<username> \
-  --docker-password=<access token> \
-  --docker-email=<email>
+kubectl -n ai-agent rollout restart deploy/ai-agent-backend deploy/ai-agent-frontend
 ```
-
-If your images are public, delete the `imagePullSecrets` block from the two Deployment files.
 
 ---
 
-## Deploy
+## 3. Configure LLM credentials
 
-Set `DATABASE_PASSWORD` and `POSTGRES_PASSWORD` in the `secretGenerator` block of
-`kustomization.yaml`. They **must match** — Postgres only reads its password at first `initdb`, so
-changing it later on an existing volume also needs an `ALTER USER`.
-
-> Once filled in, `kustomization.yaml` contains real credentials. Keep it out of version control, or
-> delete the `secretGenerator` block and create the two Secrets with `kubectl create secret generic`
-> instead.
+Create the `ai-agent` namespace and store your API key(s) in the `ai-agent-llm-secrets` Secret
+(kept out of git so keys are never committed):
 
 ```sh
-cd ai-agent
+kubectl create namespace ai-agent --dry-run=client -o yaml | kubectl apply -f -
 
+kubectl -n ai-agent create secret generic ai-agent-llm-secrets \
+  --from-literal=GEMINI_API_KEY="your-gemini-api-key" \
+  --from-literal=OPENROUTER_API_KEY="your-openrouter-api-key" \
+  --dry-run=client -o yaml | kubectl apply -f -
+```
+
+You can include one or both keys. Storing both lets you switch between Gemini and OpenRouter (or
+mix them across diagnostics vs. remediation) by editing only `k8s/kustomization.yaml`.
+
+### Switching between Gemini and OpenRouter
+
+In `k8s/kustomization.yaml` under `configMapGenerator`:
+
+- **Hybrid (default — cheap/fast Gemini diagnostics + free OpenRouter remediation):**
+  ```yaml
+  - LLM_PROVIDER=gemini
+  - DIAGNOSTICS_PROVIDER=gemini
+  - DIAGNOSTICS_MODEL_ID=gemini-3.5-flash-lite
+  - REMEDIATION_PROVIDER=openrouter
+  - REMEDIATION_MODEL_ID=cohere/north-mini-code:free
+  ```
+- **Gemini only (faster or stronger reasoning):**
+  ```yaml
+  - LLM_PROVIDER=gemini
+  - DIAGNOSTICS_MODEL_ID=gemini-3.5-flash-lite   # or gemini-3.8-flash
+  - REMEDIATION_MODEL_ID=gemini-3.8-flash
+  ```
+- **OpenRouter only (free):**
+  ```yaml
+  - LLM_PROVIDER=openrouter
+  - DIAGNOSTICS_MODEL_ID=cohere/north-mini-code:free
+  - REMEDIATION_MODEL_ID=cohere/north-mini-code:free
+  ```
+
+After editing `k8s/kustomization.yaml`, apply and restart the backend so it picks up the new env:
+
+```sh
+kubectl apply -k k8s/
+kubectl -n ai-agent rollout restart deploy/ai-agent-backend
+```
+
+---
+
+## 4. Deploy
+
+```sh
 kubectl kustomize k8s/          # render, change nothing
 kubectl apply -k k8s/           # create/update everything
 kubectl diff -k k8s/            # what would change
-kubectl delete -k k8s/          # tear down (then ./scripts/setup-pod-identity.sh cleanup on EKS)
+kubectl delete -k k8s/          # tear down resources (keeps cluster)
 ```
 
-Check it came up:
+Check pods and logs:
 
 ```sh
 kubectl -n ai-agent get pods
 kubectl -n ai-agent logs deploy/ai-agent-backend -f
 ```
 
-The backend restarts once or twice on a fresh install — it checks Postgres at startup and exits if
-it isn't ready yet, then succeeds once Postgres finishes initializing.
+The backend may restart once or twice on a fresh install while Postgres finishes initializing.
 
 ---
 
-## Open the UI
+## 5. Open the UI
 
-Both Services are `ClusterIP`, so nothing is public by default.
+Both Services are `ClusterIP`, so forward the frontend port locally:
 
 ```sh
 kubectl -n ai-agent port-forward svc/ai-agent-frontend 3000:3000
@@ -108,16 +136,16 @@ kubectl -n ai-agent port-forward svc/ai-agent-frontend 3000:3000
 
 Then open <http://localhost:3000>.
 
-For the API directly:
+For the backend API directly:
 
 ```sh
 kubectl -n ai-agent port-forward svc/ai-agent-backend 8000:8000
 curl -sS http://localhost:8000/healthz
+curl -sS http://localhost:8000/readyz
 ```
 
 **Expose the frontend only, never the backend.** The API has no authentication — anyone who reaches
-it can make the agent change your cluster. If you serve the frontend on a real hostname, add that
-origin to `ALLOWED_ORIGINS` in `manifests/configmap.yaml`.
+it can make the agent change your cluster.
 
 ---
 
@@ -125,13 +153,9 @@ origin to `ALLOWED_ORIGINS` in `manifests/configmap.yaml`.
 
 | Where | What |
 |---|---|
-| `kustomization.yaml` | Region, model IDs, prices, `REQUIRE_APPROVAL`, image tags, replicas, passwords |
-| `manifests/configmap.yaml` | Database host/port/name/user, `BACKEND_URL`, CORS |
-
-The manifests live in `k8s/manifests/`; `k8s/kustomization.yaml` sits outside them and lists the
-ones that get applied. `manifests/ingress.yaml` and `manifests/servicemonitor.yaml` are commented
-out of that list — uncomment them if your cluster has an ingress controller / the Prometheus
-Operator.
+| `kustomization.yaml` | `LLM_PROVIDER`, optional `DIAGNOSTICS_PROVIDER`/`REMEDIATION_PROVIDER`, model IDs, prices, `REQUIRE_APPROVAL`, image tags, replicas, Postgres passwords |
+| `ai-agent-llm-secrets` Secret | `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, or `LLM_API_KEY` |
+| `manifests/configmap.yaml` | Database host/port/name/user, `BACKEND_URL`, CORS, `LOG_LEVEL`, `MAX_REMEDIATION_ATTEMPTS` |
 
 ---
 
@@ -154,16 +178,3 @@ The agent has broad write access on purpose — it exists to fix real problems. 
 **Human approval is the real control.** `interrupt_before` in `app/agent/graph.py` stops the graph before
 every write until someone approves it. Setting `REQUIRE_APPROVAL: "false"` removes that gate
 entirely — an LLM changing your cluster unsupervised. Leave it `"true"` unless you have a reason.
-
----
-
-## Managed database
-
-Remove `manifests/postgres.yaml` from `kustomization.yaml`, update `DATABASE_HOST`/`DATABASE_PORT`/
-`DATABASE_NAME`/`DATABASE_USER` in `manifests/configmap.yaml`, and set `DATABASE_PASSWORD` in the
-`secretGenerator` block. No code change needed.
-
-## Resource sizing
-
-Backend `250m/256Mi` → `1/512Mi`; frontend `100m/128Mi` → `500m/256Mi`; Postgres `100m/256Mi` →
-`500m/512Mi`. Starting points, not measured values.

@@ -19,7 +19,8 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: frontend
-          image: docker.io/arbilgin/ai-agent-frontend:v1.0.0
+          image: ai-agent-frontend:local
+          imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 3000
           env:

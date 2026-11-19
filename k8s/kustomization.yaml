@@ -18,10 +18,10 @@ resources:
 #  - manifests/servicemonitor.yaml
 
 images:
-  - name: docker.io/arbilgin/ai-agent-backend
-    newTag: v1.0.0
-  - name: docker.io/arbilgin/ai-agent-frontend
-    newTag: v1.0.0
+  - name: ai-agent-backend
+    newTag: local
+  - name: ai-agent-frontend
+    newTag: local
 
 replicas:
   - name: ai-agent-backend
@@ -36,14 +36,23 @@ configMapGenerator:
     options:
       disableNameSuffixHash: true
     literals:
-      - AWS_REGION=us-west-2
-      - DIAGNOSTICS_MODEL_ID=us.amazon.nova-pro-v1:0
-      - REMEDIATION_MODEL_ID=us.amazon.nova-pro-v1:0
+      # Provider options: "gemini", "openrouter", or "openai"
+      # Default hybrid setup: fast/cheap Gemini for diagnostics + free OpenRouter coding model for remediation.
+      - LLM_PROVIDER=gemini
+      - DIAGNOSTICS_PROVIDER=gemini
+      - DIAGNOSTICS_MODEL_ID=gemini-3.5-flash-lite
+      - REMEDIATION_PROVIDER=openrouter
+      - REMEDIATION_MODEL_ID=cohere/north-mini-code:free
+      # --- Other verified presets (swap the 5 lines above) ---
+      # Stronger Gemini reasoning for both:
+      #   LLM_PROVIDER=gemini, DIAGNOSTICS_MODEL_ID=gemini-3.8-flash, REMEDIATION_MODEL_ID=gemini-3.8-flash
+      # 100% OpenRouter free for both:
+      #   LLM_PROVIDER=openrouter, DIAGNOSTICS_MODEL_ID=cohere/north-mini-code:free, REMEDIATION_MODEL_ID=cohere/north-mini-code:free
       - REQUIRE_APPROVAL=true
-      - DIAGNOSTICS_MODEL_PRICE_INPUT_PER_1K=0.0008
-      - DIAGNOSTICS_MODEL_PRICE_OUTPUT_PER_1K=0.0032
-      - REMEDIATION_MODEL_PRICE_INPUT_PER_1K=0.0008
-      - REMEDIATION_MODEL_PRICE_OUTPUT_PER_1K=0.0032
+      - DIAGNOSTICS_MODEL_PRICE_INPUT_PER_1K=0
+      - DIAGNOSTICS_MODEL_PRICE_OUTPUT_PER_1K=0
+      - REMEDIATION_MODEL_PRICE_INPUT_PER_1K=0
+      - REMEDIATION_MODEL_PRICE_OUTPUT_PER_1K=0
 
 secretGenerator:
   - name: ai-agent-secrets
@@ -52,8 +61,6 @@ secretGenerator:
       disableNameSuffixHash: true
     literals:
       - DATABASE_PASSWORD=DemoPass1234
-#      - AWS_ACCESS_KEY_ID=your-access-key-id
-#      - AWS_SECRET_ACCESS_KEY=your-secret-access-key
   - name: ai-agent-postgres-secrets
     namespace: ai-agent
     literals:
