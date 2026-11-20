@@ -82,7 +82,7 @@ In `k8s/kustomization.yaml` under `configMapGenerator`:
   - DIAGNOSTICS_PROVIDER=gemini
   - DIAGNOSTICS_MODEL_ID=gemini-3.5-flash-lite
   - REMEDIATION_PROVIDER=openrouter
-  - REMEDIATION_MODEL_ID=cohere/north-mini-code:free
+  - REMEDIATION_MODEL_ID=nvidia/nemotron-3-ultra-550b-a55b:free
   ```
 - **Gemini only (faster or stronger reasoning):**
   ```yaml
@@ -93,8 +93,8 @@ In `k8s/kustomization.yaml` under `configMapGenerator`:
 - **OpenRouter only (free):**
   ```yaml
   - LLM_PROVIDER=openrouter
-  - DIAGNOSTICS_MODEL_ID=cohere/north-mini-code:free
-  - REMEDIATION_MODEL_ID=cohere/north-mini-code:free
+  - DIAGNOSTICS_MODEL_ID=nvidia/nemotron-3-ultra-550b-a55b:free
+  - REMEDIATION_MODEL_ID=nvidia/nemotron-3-ultra-550b-a55b:free
   ```
 
 After editing `k8s/kustomization.yaml`, apply and restart the backend so it picks up the new env:

@@ -42,12 +42,12 @@ configMapGenerator:
       - DIAGNOSTICS_PROVIDER=gemini
       - DIAGNOSTICS_MODEL_ID=gemini-3.5-flash-lite
       - REMEDIATION_PROVIDER=openrouter
-      - REMEDIATION_MODEL_ID=cohere/north-mini-code:free
+      - REMEDIATION_MODEL_ID=nvidia/nemotron-3-ultra-550b-a55b:free
       # --- Other verified presets (swap the 5 lines above) ---
       # Stronger Gemini reasoning for both:
       #   LLM_PROVIDER=gemini, DIAGNOSTICS_MODEL_ID=gemini-3.8-flash, REMEDIATION_MODEL_ID=gemini-3.8-flash
       # 100% OpenRouter free for both:
-      #   LLM_PROVIDER=openrouter, DIAGNOSTICS_MODEL_ID=cohere/north-mini-code:free, REMEDIATION_MODEL_ID=cohere/north-mini-code:free
+      #   LLM_PROVIDER=openrouter, DIAGNOSTICS_MODEL_ID=nvidia/nemotron-3-ultra-550b-a55b:free, REMEDIATION_MODEL_ID=nvidia/nemotron-3-ultra-550b-a55b:free
       - REQUIRE_APPROVAL=true
       # Cost tracking in USD per 1k tokens (gemini-3.5-flash-lite: $0.30/1M input, $2.50/1M output; free models = 0)
       - DIAGNOSTICS_MODEL_PRICE_INPUT_PER_1K=0.0003
@@ -66,3 +66,8 @@ secretGenerator:
     namespace: ai-agent
     literals:
       - POSTGRES_PASSWORD=DemoPass1234
+  - name: ai-agent-llm-secrets
+    namespace: ai-agent
+    literals:
+      - GEMINI_API_KEY=YOUR_GEMINI_API_KEY
+      - OPENROUTER_API_KEY=YOUR_OPENROUTER_API_KEY
