@@ -18,9 +18,9 @@ resources:
 #  - manifests/servicemonitor.yaml
 
 images:
-  - name: docker.io/arbilgin/ai-agent-backend
+  - name: docker.io/<your-username>/ai-agent-backend
     newTag: v1.0.0
-  - name: docker.io/arbilgin/ai-agent-frontend
+  - name: docker.io/<your-username>/ai-agent-frontend
     newTag: v1.0.0
 
 replicas:
